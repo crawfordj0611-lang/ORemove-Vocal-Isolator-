@@ -48,8 +48,10 @@
           <button class="picker" id="picker"><span class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg></span><span class="nm" id="pickerName">–</span>
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></div>
         <div><div class="ctl-label">Quality</div><div class="seg" id="qualitySeg" title="Faster is about 2× quicker with the Roformer models, with a small quality trade-off"><span data-v="Best">Best</span><span data-v="Faster">Faster</span></div></div>
+        <div><div class="ctl-label">Stems</div><div class="seg" id="stemsSeg"><span data-v="vocals">Vocals</span><span data-v="drums">Vocals + Drums</span></div></div>
         <div><div class="ctl-label">Format</div><div class="seg" id="formatSeg" title="WAV is lossless; MP3 is 320 kbps"><span data-v="WAV">WAV</span><span data-v="MP3">MP3</span></div></div>
       </div>
+      <div class="stem-hint" id="stemHint"></div>
     </div>
   </section>
 
@@ -68,7 +70,9 @@
     <div class="steps">
       <div class="step" data-stage="download"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-9"/></svg></i>Get audio</div>
       <div class="line"></div>
-      <div class="step" data-stage="separate"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-9"/></svg></i>Separate</div>
+      <div class="step" data-stage="separate"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-9"/></svg></i><span id="sepLabel">Separate</span></div>
+      <div class="line drums-only"></div>
+      <div class="step drums-only" data-stage="drums"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-9"/></svg></i>Drums</div>
       <div class="line"></div>
       <div class="step" data-stage="save"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-9"/></svg></i>Save</div>
     </div>
@@ -93,7 +97,8 @@
       <div class="cards" id="cards"></div>
       <div class="res-foot">
         <div class="ab" id="ab"><span data-kind="Acapella" class="on">Vocals</span><span data-kind="Instrumental">Instrumental</span></div>
-        <span class="or">A/B: switch between stems while playing, in sync</span>
+        <span class="or" id="footNote">A/B: switch between stems while playing, in sync</span>
+        <span class="drag dragall hidden" id="dragAll" title="Drag every stem of this song into your DAW at once"></span>
       </div>
     </div>
   </section>

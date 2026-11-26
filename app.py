@@ -134,6 +134,13 @@ MODELS_BY_FILE = {m.filename: m for m in MODELS}
 
 OUTPUT_FORMATS = ["WAV", "MP3"]  # WAV is lossless; MP3 is written at 320 kbps
 
+# The drum model, used when Stems is "Vocals + Drums": it runs on the
+# instrumental and its drum stem is kept; Melody is the instrumental minus the drums.
+DRUM_MODEL_FILE = "BS-Roformer-SW.ckpt"
+DRUM_MODEL_NAME = "BS-Roformer SW (drums)"
+DRUM_MODEL_SIZE = "700 MB"
+STEM_MODES = ["vocals", "drums"]  # Vocals | Vocals + Drums
+
 QUALITY_MODES = ["Best", "Faster"]  # "Faster": half the overlapping passes for BS-Roformer
 
 # The self-test switches this on to exercise the NVIDIA GPU code path (the fast
@@ -145,6 +152,7 @@ force_gpu_settings = False
 DOWNLOAD_SHARE = 0.10   # 0 % -> 10 %  : getting the audio (YouTube download or decoding a file)
 MODEL_LOAD_AT = 0.15    # 10 % -> 15 % : loading (or, first time, downloading) the model
 SEPARATED_AT = 0.97     # 15 % -> 97 % : separating, reported chunk by chunk; then saving
+DRUMS_FROM = 0.56       # with drums: vocals 15 % -> 56 %, drums 56 % -> 97 %
 
 # --------------------------------------------------------------------------- #
 # Helpers (no GUI code here, so they are easy to test or reuse)
@@ -174,6 +182,7 @@ class Job:
     output_dir: Path
     faster: bool = False  # fewer overlapping passes: about 2x faster, slightly lower quality
     analyse: bool = True  # detect BPM and key after separating
+    drums: bool = False   # also split the instrumental into Drums and Melody
 
 
 YOUTUBE_URL_RE = re.compile(
@@ -1081,9 +1090,18 @@ class _TorchProxy:
         return getattr(self._torch, name)
 
 
+_drum_cache = {"key": None, "separator": None}
+
+
+def _release_drum_separator():
+    """Drop the drum model."""
+    _drum_cache["key"] = _drum_cache["separator"] = None
+
+
 def _release_separator():
-    """Drop the loaded model and free its GPU memory."""
+    """Drop the loaded models and free their GPU memory."""
     _cache["key"] = _cache["separator"] = None
+    _release_drum_separator()
     try:
         import gc
         import torch
@@ -1373,8 +1391,10 @@ class ExtractionPipeline:
         separator = self._load_separator(job, stems_dir)
         roformer = getattr(separator.model_instance, "is_roformer", False)
 
+        lo, hi = MODEL_LOAD_AT, (DRUMS_FROM if job.drums else SEPARATED_AT)
+        what = "Step 1 of 2 · Separating vocals" if job.drums else "Separating stems"
         self.log("Separating stems...")
-        self.stage("separate", f"Separating stems on {self.run_device}" if self.run_device else "Separating stems")
+        self.stage("separate", f"{what} on {self.run_device}" if self.run_device else what)
         self.progress(None)  # until the first chunk is done
         started = time.monotonic()
         reported = {"fraction": 0.0, "logged": -10}
@@ -1384,12 +1404,12 @@ class ExtractionPipeline:
         def on_progress(kind, done, total):
             if kind != "separate":
                 return
-            self.stage("separate", f"Separating stems{device_text} · chunk {min(done, total)} of {total}")
+            self.stage("separate", f"{what}{device_text} · chunk {min(done, total)} of {total}")
             fraction = min(1.0, done / total)
             if fraction < reported["fraction"] + 0.002 and fraction < 1.0:
                 return  # only report visible changes
             reported["fraction"] = max(fraction, reported["fraction"])
-            self.progress(MODEL_LOAD_AT + reported["fraction"] * (SEPARATED_AT - MODEL_LOAD_AT))
+            self.progress(lo + reported["fraction"] * (hi - lo))
             pct = int(reported["fraction"] * 100)
             if pct >= reported["logged"] + 10:
                 reported["logged"] = pct
@@ -1440,7 +1460,7 @@ class ExtractionPipeline:
                 self.log("Warning: the GPU was barely used during separation; it may have run on the CPU.")
         if not stems:
             raise PipelineError("The model ran but produced no output files.")
-        self.progress(SEPARATED_AT)
+        self.progress(hi)
         return stems
 
     def _separate_roformer(self, separator, song: dict, on_progress) -> list[tuple[str, object]]:
@@ -1486,6 +1506,134 @@ class ExtractionPipeline:
                 label = re.search(r"_\(([^)]+)\)_", path.name)
                 stems.append((label.group(1) if label else "Stem", path))
         return stems
+
+    # ---- Step 2b: drums -------------------------------------------------------
+
+    def separate_drums(self, stems: list[tuple[str, object]], job: Job, stems_dir: Path) -> list[tuple[str, object]]:
+        """
+        Split the instrumental into Drums and Melody: the drum model runs on the
+        instrumental (no vocals to confuse it) and Melody is the instrumental
+        minus the drums, so the two always add up to the instrumental.
+        """
+        import numpy as np
+        import oremove_engine as eng
+        instrumental = next((audio for name, audio in stems
+                             if name.lower().replace("_", " ") in ("instrumental", "other", "no vocals")), None)
+        if instrumental is None:
+            raise PipelineError("The vocal model gave no instrumental to take the drums from.")
+        if isinstance(instrumental, Path):
+            import soundfile as sf
+            instrumental, _rate = sf.read(str(instrumental), dtype="float32", always_2d=True)
+            if instrumental.shape[1] == 1:
+                instrumental = np.repeat(instrumental, 2, axis=1)
+        instrumental = np.ascontiguousarray(instrumental[:, :2], dtype=np.float32)
+
+        what = "Step 2 of 2 · Separating drums"
+        started = time.monotonic()
+        reported = {"fraction": 0.0, "logged": -10}
+
+        def on_progress(done, total):
+            device = f" on {self.run_device}" if self.run_device else ""
+            self.stage("drums", f"{what}{device} · chunk {min(done, total)} of {total}")
+            fraction = min(1.0, done / total)
+            if fraction < reported["fraction"] + 0.002 and fraction < 1.0:
+                return
+            reported["fraction"] = max(fraction, reported["fraction"])
+            self.progress(DRUMS_FROM + reported["fraction"] * (SEPARATED_AT - DRUMS_FROM))
+            pct = int(reported["fraction"] * 100)
+            if pct >= reported["logged"] + 10:
+                reported["logged"] = pct
+                self.log(f"  separating drums... {pct}% ({time.monotonic() - started:.0f}s)")
+
+        def attempt(batch):
+            separator = self._load_drum_separator(job, stems_dir)
+            self.stage("drums", what)
+            run = eng.Separation(separator.model_instance, batch=batch,
+                                 real_spectral=_real_spectral(separator.model_instance),
+                                 progress=on_progress, cancel=self.check_cancel, log=self.log)
+            return run.run(instrumental.T, raw=True)
+
+        self.log("Separating drums...")
+        try:
+            try:
+                sources = attempt(1 if _cache["safe"] else _chunk_batch())
+            except Cancelled:
+                raise
+            except PipelineError:
+                raise
+            except Exception as exc:
+                if "out of memory" not in str(exc).lower():
+                    raise PipelineError(f"Drum separation failed: {exc}") from exc
+                # Both models may not fit on the GPU together: free the vocal model and retry.
+                self.log("GPU ran out of memory; freeing the vocal model and retrying the drums...")
+                _cache["key"] = _cache["separator"] = None  # the vocal model only; it reloads for the next song
+                _free_gpu_cache()
+                try:
+                    sources = attempt(1)
+                except Cancelled:
+                    raise
+                except Exception as exc2:
+                    raise PipelineError(f"Drum separation failed: {exc2}") from exc2
+        finally:
+            _free_gpu_cache()
+        drums = sources.get("drums")
+        if drums is None:
+            raise PipelineError("The drum model gave no drum stem.")
+        n = min(len(drums), len(instrumental))
+        drums = np.ascontiguousarray(drums[:n], dtype=np.float32)
+        melody = np.ascontiguousarray(instrumental[:n] - drums, dtype=np.float32)
+        elapsed = time.monotonic() - started
+        self.add_time("separate", elapsed)
+        self.log(f"Drums separated in {elapsed:.1f}s")
+        self.progress(SEPARATED_AT)
+        return [("Drums", drums), ("Melody", melody)]
+
+    def _load_drum_separator(self, job: Job, stems_dir: Path):
+        """The drum model, loaded once and kept (next to the vocal model) like the vocal model is."""
+        with _engine_lock:
+            from audio_separator.separator import Separator
+            import torch
+            cuda = torch.cuda.is_available()
+            mps = bool(getattr(torch.backends, "mps", None) and torch.backends.mps.is_available())
+            fp16 = (cuda or mps) and _engine_profile["fp16"] is not False
+            key = (DRUM_MODEL_FILE, job.faster, fp16)
+            if _drum_cache["key"] == key:
+                return _drum_cache["separator"]
+            _release_drum_separator()
+            model_cached = (MODEL_DIR / DRUM_MODEL_FILE).exists()
+            self.log(f"Loading the drum model: {DRUM_MODEL_FILE}"
+                     + ("" if model_cached else f"  (first use: downloading it, {DRUM_MODEL_SIZE})"))
+            self.stage("drums", "Loading the drum model" if model_cached
+                       else "Downloading the drum model (first use only)")
+            separator = Separator(
+                log_level=logging.WARNING, model_file_dir=str(MODEL_DIR), output_dir=str(stems_dir),
+                output_format="WAV", use_soundfile=True, use_native_fp16=fp16,
+                mdxc_params={"segment_size": 256, "override_model_segment_size": False,
+                             "batch_size": None, "overlap": 2 if job.faster else None, "pitch_shift": 0},
+            )
+            shown = {"pct": -1}
+
+            def on_download(kind, done, total):
+                if kind != "download":
+                    return
+                pct = min(100, int(done * 100 / total))
+                if pct != shown["pct"]:
+                    shown["pct"] = pct
+                    self.stage("drums", f"Downloading the drum model, first use only ({pct}% of {total / 1_048_576:.0f} MB)")
+
+            _install_progress_hooks()
+            _set_progress_sink(on_download)
+            started = time.monotonic()
+            try:
+                with _FastModelLoading():
+                    separator.load_model(model_filename=DRUM_MODEL_FILE)
+            except Exception as exc:
+                raise PipelineError(f"Could not load the drum model: {exc}") from exc
+            finally:
+                _set_progress_sink(None)
+                self.add_time("model_load" if model_cached else "model_download", time.monotonic() - started)
+            _drum_cache.update(key=key, separator=separator)
+            return separator
 
     def _load_separator(self, job: Job, stems_dir: Path, safe: bool = False):
         """
@@ -1646,6 +1794,9 @@ class ExtractionPipeline:
         elif label == "vocals":
             folder = job.output_dir / "acapellas"
             target = folder / f"{base_name} (Acapella){suffix}"
+        elif label in ("drums", "melody"):
+            folder = job.output_dir / label
+            target = folder / f"{base_name} ({label.title()}){suffix}"
         else:
             folder = job.output_dir
             target = folder / f"{base_name} ({stem_name}){suffix}"
@@ -1815,6 +1966,8 @@ class ExtractionPipeline:
                     self.check_cancel()
                     try:
                         stems = self.separate(song, job, stems_dir)
+                        if job.drums:
+                            stems = stems + self.separate_drums(stems, job, stems_dir)
                     except PipelineError as exc:
                         if self._count == 1:
                             raise
@@ -1990,13 +2143,13 @@ def human_size(path: Path) -> str:
         return ""
 
 
-STEM_KINDS = {"acapellas": "Acapella", "instrumentals": "Instrumental"}
+STEM_KINDS = {"acapellas": "Acapella", "instrumentals": "Instrumental", "drums": "Drums", "melody": "Melody"}
 
 
 def stem_kind(path: Path) -> str:
     """ "Acapella", "Instrumental" or "Stem", from the name ORemove gave the file (or its folder, for old files)."""
     stem = path.stem
-    for kind in ("Acapella", "Instrumental"):
+    for kind in ("Acapella", "Instrumental", "Drums", "Melody"):
         if re.search(rf"\({kind}\)(?: \(\d+\))?$", stem):
             return kind
     return STEM_KINDS.get(path.parent.name, "Stem")
@@ -2173,6 +2326,7 @@ class Api:
             "output_dir": settings.get("output_dir") or str(DEFAULT_OUTPUT_DIR),
             "ytdlp_auto": settings.get("ytdlp_auto") is not False,
             "analyse": settings.get("analyse") is not False,
+            "stems": settings.get("stems") if settings.get("stems") in STEM_MODES else STEM_MODES[0],
         }
         _ytdlp["auto"] = self._settings["ytdlp_auto"]
         self._installing: str | None = None  # model being installed from the welcome card
@@ -2523,13 +2677,14 @@ class Api:
         import webbrowser
         webbrowser.open(url if str(url).startswith(f"https://github.com/{REPO}/") else RELEASES_PAGE)
 
-    def drag_out(self, path: str) -> bool:
+    def drag_out(self, path) -> bool:
         """
-        Start dragging a stem file out of the window, e.g. into a DAW
-        (Windows; called while the mouse button is held down).
+        Start dragging a stem file (or a list of them: "Drag all to DAW") out of
+        the window, e.g. into a DAW (Windows; called while the mouse button is held down).
         """
-        file = Path(path)
-        if not (sys.platform.startswith("win") and self._window and file.is_file()):
+        files = [Path(p) for p in (path if isinstance(path, list) else [path])]
+        files = [f for f in files if f.is_file()]
+        if not (sys.platform.startswith("win") and self._window and files):
             return False
         try:
             from System import Action, Array, String
@@ -2537,9 +2692,10 @@ class Api:
             form = self._window.native
 
             def start_drag():
-                form.DoDragDrop(DataObject(DataFormats.FileDrop, Array[String]([str(file)])), DragDropEffects.Copy)
+                form.DoDragDrop(DataObject(DataFormats.FileDrop, Array[String]([str(f) for f in files])),
+                                DragDropEffects.Copy)
 
-            self._dragging_out = {os.path.normcase(os.path.abspath(str(file)))}
+            self._dragging_out = {os.path.normcase(os.path.abspath(str(f))) for f in files}
             self._drag_active = True
             try:
                 form.Invoke(Action(start_drag))  # returns when the mouse button is released
@@ -2552,7 +2708,7 @@ class Api:
             return False
 
     def save_settings(self, change: dict) -> dict:
-        allowed = {"model": MODELS_BY_FILE, "quality": QUALITY_MODES, "format": OUTPUT_FORMATS}
+        allowed = {"model": MODELS_BY_FILE, "quality": QUALITY_MODES, "format": OUTPUT_FORMATS, "stems": STEM_MODES}
         for key, value in (change or {}).items():
             if key in allowed and value in allowed[key]:
                 self._settings[key] = value
@@ -2644,7 +2800,8 @@ class Api:
             return {"ok": False, "error": "That isn't a YouTube link or an audio file that exists."}
         s = self._settings
         job = Job(sources=sources, model_file=s["model"], output_format=s["format"],
-                  output_dir=Path(s["output_dir"]), faster=s["quality"] == "Faster", analyse=s["analyse"])
+                  output_dir=Path(s["output_dir"]), faster=s["quality"] == "Faster", analyse=s["analyse"],
+                  drums=s["stems"] == "drums")
         self._cancel.clear()
         if self._idle_timer:
             self._idle_timer.cancel()
@@ -2706,7 +2863,7 @@ class Api:
     def _song_view(self, entry: dict) -> dict | None:
         """A history entry as the results screen shows it (with waveforms and playable URLs)."""
         stems = []
-        order = {"Acapella": 0, "Instrumental": 1}
+        order = {"Acapella": 0, "Instrumental": 1, "Drums": 2, "Melody": 3}
         for p in map(Path, entry["stems"]):
             if not p.exists():
                 continue
@@ -3036,6 +3193,24 @@ def self_test(report_path: Path, model_files: list[str] | None) -> int:
                 if not all(p.stat().st_size > 50_000 for song in songs for p in song["stems"]):
                     raise PipelineError("an MP3 stem is too small")
                 log(f"ok in {time.monotonic() - started:.1f}s")
+                # Vocals + Drums: four stems, and Drums + Melody add up to the instrumental.
+                log("--- Vocals + Drums")
+                import numpy as np
+                import soundfile as sf
+                job = Job(sources=[str(tone)], model_file=fast_model, output_format="WAV",
+                          output_dir=tmp / "drums", faster=True, analyse=False, drums=True)
+                started = time.monotonic()
+                song = ExtractionPipeline(log=log, progress=lambda _v: None).run(job)[0][0]
+                kinds = {stem_kind(p): p for p in song["stems"]}
+                log(f"drums: {sorted(p.relative_to(job.output_dir).as_posix() for p in song['stems'])}")
+                if sorted(kinds) != ["Acapella", "Drums", "Instrumental", "Melody"]:
+                    raise PipelineError(f"Vocals + Drums gave {sorted(kinds)}")
+                inst, drums, melody = (sf.read(str(kinds[k]), dtype="float32")[0] for k in ("Instrumental", "Drums", "Melody"))
+                n = min(len(inst), len(drums), len(melody))
+                worst = float(np.abs(drums[:n] + melody[:n] - inst[:n]).max())
+                log(f"drums + melody vs instrumental: largest difference {worst:.2e}; ok in {time.monotonic() - started:.1f}s")
+                if worst > 1e-3:
+                    raise PipelineError(f"Drums + Melody don't add up to the instrumental ({worst:.2e})")
                 _self_test_engine(tmp, [m.filename for m in MODELS if "roformer" in m.filename.lower()][::3], log)
                 _self_test_analysis(tmp, log)
         log("SELF-TEST PASSED")

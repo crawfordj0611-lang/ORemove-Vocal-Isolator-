@@ -20,6 +20,7 @@
 
 - **Drag, drop, done.** Audio or video files (MP3, WAV, FLAC, M4A and more) or a YouTube link; one song or a whole batch.
 - **Top-rated models.** BS-Roformer and MelBand Roformer for the cleanest results, plus a fast MDX-Net option.
+- **Drums too.** Choose Vocals + Drums to also get Drums and Melody (the instrumental without drums) stems.
 - **GPU accelerated.** NVIDIA GPUs on Windows and Apple Silicon on Mac, with a built-in speed test to find the fastest settings.
 - **BPM and key.** Tempo from an AI beat tracker and key with its Camelot code, read from the instrumental for accuracy.
 - **Listen instantly.** Waveforms, in-app playback, A/B switching between vocals and instrumental, and drag stems straight into your DAW (Windows).
@@ -53,6 +54,7 @@
 | **BS-Roformer 1296** | Acapellas: highest-rated in the same benchmark | 610 MB |
 | **MelBand Roformer Inst** (becruily) | The fullest instrumentals | 871 MB |
 | **MelBand Roformer Vocals** (becruily) | The fullest acapellas | 871 MB |
+| **BS-Roformer SW** (jarredou) | Drums, with Stems set to Vocals + Drums | 700 MB |
 | **MDX-Net Inst HQ 3** | Speed | Included |
 
 Roformer models download once, on first use. **Quality: Faster** roughly halves their processing time for a small quality trade-off.

@@ -19,6 +19,9 @@ let etaText = '';
 let songs = [], songIndex = 0;
 let abKind = 'Acapella';
 const players = {};          // kind -> {audio, card}
+// With four stems (Vocals + Drums), every stem plays at once and Solo only
+// mutes or unmutes them, so they stay in sync. solo = the stems you hear.
+let fourStems = false, solo = new Set(), syncTimer = null;
 
 // ---------- startup ----------
 function whenApiReady(fn) {
@@ -76,6 +79,10 @@ function renderSettings() {
   $('picker').title = `${m.name} · ${m.best_for}`;
   setSeg('qualitySeg', s.quality, v => saveSettings({ quality: v }));
   setSeg('formatSeg', s.format, v => saveSettings({ format: v }));
+  setSeg('stemsSeg', s.stems || 'vocals', v => saveSettings({ stems: v }));
+  $('stemHint').innerHTML = s.stems === 'drums'
+    ? 'Also splits the instrumental into <b>Drums</b> and <b>Melody</b> · <span class="slow">takes about twice as long</span>'
+    : 'Splits the song into <b>Vocals</b> and <b>Instrumental</b>';
   $('outDir').textContent = s.output_dir;
   $('outDir').title = s.output_dir;
   $('analyseSwitch').classList.toggle('on', s.analyse !== false);
@@ -267,6 +274,9 @@ function resetProcessing(sources) {
   setProgress(0);
   $('trackTitle').textContent = sources.length > 1 ? `${sources.length} songs` : (sources[0].split(/[\\/]/).pop() || 'Preparing…');
   $('stepText').textContent = 'Starting…';
+  const drums = state.settings.stems === 'drums';
+  document.querySelector('.steps').classList.toggle('no-drums', !drums);
+  $('sepLabel').textContent = drums ? 'Vocals' : 'Separate';
   setStage(null);
   $('cancel').disabled = false; $('cancel').textContent = 'Stop';
   startedAt = Date.now();
@@ -286,9 +296,9 @@ function setProgress(v) {
   $('pct').textContent = Math.floor(v * 100);
 }
 function setStage(name) {
-  const order = ['download', 'separate', 'save'];
-  const at = name === 'done' ? 3 : order.indexOf(name);
-  document.querySelectorAll('.step').forEach((el, i) => el.className = 'step' + (i < at ? ' done' : i === at ? ' now' : ''));
+  const steps = [...document.querySelectorAll('.step')].filter(el => getComputedStyle(el).display !== 'none');
+  const at = name === 'done' ? steps.length : steps.findIndex(el => el.dataset.stage === name);
+  steps.forEach((el, i) => { el.classList.toggle('done', i < at); el.classList.toggle('now', i === at); });
 }
 $('cancel').onclick = () => {
   api.cancel();
@@ -341,9 +351,10 @@ function handle(ev) {
     case 'dropped': if (!running && ev.paths.length) { selectedFiles = []; input.value = ''; start(ev.paths); } break;
     case 'title': $('trackTitle').textContent = ev.text; break;
     case 'stage': {
-      // A new "Separating stems" step (or leaving it) restarts the time-left estimate.
-      const now = ev.detail.includes('Separating stems');
-      if (now || now !== separating) { rateStart = null; sepStarted = 0; etaText = ''; }
+      // Starting to separate (vocals, then drums) starts the time-left estimate;
+      // it carries on from vocals into drums, so it covers both steps.
+      const now = (ev.name === 'separate' || ev.name === 'drums') && ev.detail.includes('Separating');
+      if (now !== separating) { rateStart = null; sepStarted = 0; etaText = ''; }
       separating = now;
       setStage(ev.name); $('stepText').textContent = ev.detail + (ev.detail.endsWith(')') ? '' : '…');
       break;
@@ -418,8 +429,29 @@ function selectSong(i) {
   for (const k of Object.keys(players)) {
     const a = players[k].audio; a.pause(); a.removeAttribute('src'); a.load(); delete players[k];
   }
+  fourStems = song.stems.length > 2;
+  cards.classList.toggle('four', fourStems);
+  solo = new Set();
   for (const stem of song.stems) cards.appendChild(makeCard(stem));
   const kinds = song.stems.map(s => s.kind);
+  if (fourStems) renderSolo();
+  $('ab').classList.toggle('hidden', fourStems);
+  $('footNote').textContent = fourStems
+    ? 'Play hears one stem · Solo adds stems together (Drums + Melody = Instrumental)'
+    : 'A/B: switch between stems while playing, in sync';
+  const all = $('dragAll');
+  all.classList.toggle('hidden', !(fourStems && state.platform === 'win'));
+  all.innerHTML = ICON_GRIP + 'Drag all to DAW';
+  all.onmousedown = down => {
+    if (down.button !== 0) return;
+    down.preventDefault();
+    const move = e => {
+      if (Math.abs(e.clientX - down.clientX) + Math.abs(e.clientY - down.clientY) < 4) return;
+      done(); api.drag_out(song.stems.map(st => st.path));
+    };
+    const done = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', done); };
+    addEventListener('mousemove', move); addEventListener('mouseup', done);
+  };
   abKind = kinds.includes(abKind) ? abKind : kinds[0];
   $('ab').querySelectorAll('span').forEach(sp => {
     sp.classList.toggle('hidden', !kinds.includes(sp.dataset.kind));
@@ -454,12 +486,15 @@ function renderTags(a) {
 function makeCard(stem) {
   const card = document.createElement('div');
   card.className = 'card ' + stem.kind;
-  const title = { Acapella: 'Vocals', Instrumental: 'Instrumental' }[stem.kind] || stem.kind;
-  const sub = { Acapella: 'Acapella', Instrumental: 'Beat' }[stem.kind] || 'Stem';
+  const title = { Acapella: 'Vocals', Instrumental: 'Instrumental', Drums: 'Drums', Melody: 'Melody' }[stem.kind] || stem.kind;
+  const tip = { Acapella: 'The vocals on their own', Instrumental: 'Everything except the vocals',
+                Drums: 'The drums on their own', Melody: 'The instrumental without drums' }[stem.kind] || '';
+  const ext = (stem.name.split('.').pop() || '').toUpperCase();
   card.innerHTML = `
     <div class="card-top">
-      <button class="play" title="Play">${ICON_PLAY}</button>
-      <div><div class="card-title">${esc(title)}</div><div class="card-sub">${sub} · ${esc(stem.size)}</div></div>
+      <button class="play" title="Play only this stem">${ICON_PLAY}</button>
+      <div><div class="card-title" title="${esc(tip)}">${esc(title)}</div><div class="card-sub">${esc(ext)} · ${esc(stem.size)}</div></div>
+      ${fourStems ? '<button class="solo" title="Add this stem to what\'s playing, or take it out">Solo</button>' : ''}
     </div>
     <div class="wave"><svg viewBox="0 0 400 72" preserveAspectRatio="none"><g class="bars"></g><g class="prog"></g></svg></div>
     <div class="time"><span class="cur">0:00</span><span>${fmt(stem.duration || 0)}</span></div>
@@ -479,10 +514,16 @@ function makeCard(stem) {
     prog.style.clipPath = `inset(0 ${100 - (audio.currentTime / duration()) * 100}% 0 0)`;
     cur.textContent = fmt(audio.currentTime);
   });
-  audio.addEventListener('play', () => btn.innerHTML = ICON_PAUSE);
-  audio.addEventListener('pause', () => btn.innerHTML = ICON_PLAY);
-  audio.addEventListener('ended', () => { btn.innerHTML = ICON_PLAY; });
-  btn.onclick = () => togglePlay(stem.kind);
+  if (fourStems) {
+    btn.onclick = () => playOnly(stem.kind);
+    card.querySelector('.solo').onclick = () => toggleSolo(stem.kind);
+    audio.addEventListener('ended', () => { stopAll(); renderSolo(); });
+  } else {
+    audio.addEventListener('play', () => btn.innerHTML = ICON_PAUSE);
+    audio.addEventListener('pause', () => btn.innerHTML = ICON_PLAY);
+    audio.addEventListener('ended', () => { btn.innerHTML = ICON_PLAY; });
+    btn.onclick = () => togglePlay(stem.kind);
+  }
   card.querySelector('.wave').onclick = e => {
     const r = e.currentTarget.getBoundingClientRect();
     const t = ((e.clientX - r.left) / r.width) * duration();
@@ -516,7 +557,46 @@ function togglePlay(kind) {
   $('ab').querySelectorAll('span').forEach(sp => sp.classList.toggle('on', sp.dataset.kind === kind));
   p.audio.play();
 }
-function stopAll() { for (const p of Object.values(players)) p.audio.pause(); }
+function stopAll() { for (const p of Object.values(players)) p.audio.pause(); clearInterval(syncTimer); }
+
+// ----- four stems: Play hears one stem, Solo adds stems together -----
+function isPlaying() { return Object.values(players).some(p => !p.audio.paused); }
+function playAll() {
+  const list = Object.values(players);
+  const t = list[0].audio.currentTime;
+  for (const p of list) { p.audio.currentTime = t; p.audio.play(); }
+  clearInterval(syncTimer);
+  // Keep every stem on the first one's clock: they can start a few
+  // milliseconds apart and drift slightly over minutes.
+  const resync = () => {
+    const [lead, ...rest] = list;
+    for (const p of rest) if (Math.abs(p.audio.currentTime - lead.audio.currentTime) > 0.02) p.audio.currentTime = lead.audio.currentTime;
+  };
+  setTimeout(resync, 250);
+  syncTimer = setInterval(resync, 1000);
+}
+function renderSolo() {
+  const playing = isPlaying();
+  for (const [k, p] of Object.entries(players)) {
+    const on = solo.has(k);
+    p.audio.muted = !on;
+    p.card.classList.toggle('soloed', on && playing);
+    p.card.classList.toggle('muted', !on && playing);
+    p.card.querySelector('.solo').classList.toggle('on', on && playing);
+    p.card.querySelector('.play').innerHTML = on && playing ? ICON_PAUSE : ICON_PLAY;
+  }
+}
+function playOnly(kind) {
+  if (isPlaying() && solo.size === 1 && solo.has(kind)) { stopAll(); renderSolo(); return; }
+  solo = new Set([kind]);
+  if (!isPlaying()) playAll();
+  renderSolo();
+}
+function toggleSolo(kind) {
+  if (!isPlaying()) { solo = new Set([kind]); playAll(); renderSolo(); return; }
+  if (solo.has(kind) && solo.size > 1) solo.delete(kind); else solo.add(kind);
+  renderSolo();
+}
 // A/B: switch to the other stem at the same position, keeping playback going.
 $('ab').querySelectorAll('span').forEach(sp => sp.onclick = () => {
   const target = players[sp.dataset.kind];

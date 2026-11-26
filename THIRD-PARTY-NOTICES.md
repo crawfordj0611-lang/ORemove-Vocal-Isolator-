@@ -47,6 +47,8 @@ this project:
 |---|---|---|
 | MDX-Net Inst HQ 3 | [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) (Anjok07, aufr33) | Bundled |
 | BS-Roformer 1297 / 1296 | viperx (via [audio-separator](https://github.com/nomadkaraoke/python-audio-separator)) | Downloaded from the model hosts on first use |
+| MelBand Roformer Inst / Vocals | becruily (via audio-separator) | Downloaded from the model hosts on first use |
+| BS-Roformer SW (drums) | jarredou (via audio-separator) | Downloaded from the model hosts on first use, for Vocals + Drums |
 
 Several separation models were trained on research datasets with
 non-commercial terms, and model weights often carry their own licenses or

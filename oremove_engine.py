@@ -386,8 +386,13 @@ class Separation:
             self.log(f"Compiled model failed ({exc}); continuing without compilation.")
             return run()
 
-    def run(self, mix: np.ndarray) -> list[tuple[str, np.ndarray]]:
-        """mix: float32 (2, samples) at 44.1 kHz. Returns [(stem name, (samples, 2) array)] in save order."""
+    def run(self, mix: np.ndarray, raw: bool = False):
+        """
+        mix: float32 (2, samples) at 44.1 kHz. Returns [(stem name, (samples, 2)
+        array)] in save order, each normalised as audio-separator saves them.
+        With raw=True, returns {instrument: (samples, 2) array} straight from
+        the model instead (no normalising, so stems add up to the input).
+        """
         import torch
         from scipy import signal
         from audio_separator.separator.uvr_lib_v5 import spec_utils
@@ -475,6 +480,9 @@ class Separation:
             result /= counter.clamp(min=1e-10)
             inferenced = result.cpu().numpy()
             del result, counter, source
+
+        if raw and not target:
+            return {name: np.ascontiguousarray(audio.T, dtype=np.float32) for name, audio in zip(instruments, inferenced)}
 
         # From here on this mirrors audio-separator's MDXCSeparator.demix and .separate.
         if target:

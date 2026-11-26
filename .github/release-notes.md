@@ -1,7 +1,9 @@
 **ORemove - AI Powered Vocal Isolator**: clean acapellas and instrumentals from YouTube links and your own audio files. Free, and everything runs on your computer.
 
 ## What's new in 1.5.9
-A speed release: the same features, faster. The stems come out the same (the new engine was checked sample by sample against the old one).
+**New: drums.** Choose **Vocals + Drums** (next to Quality) to also split the instrumental into **Drums** and **Melody** (the instrumental without drums). You get four stems: **Play** hears one, **Solo** adds stems together (Drums + Melody always add up to the instrumental), and on Windows **Drag all to DAW** drags every stem into your DAW at once. It uses the BS-Roformer SW model (a one-time 700 MB download on first use) and takes about twice as long as vocals only.
+
+**Faster separation.** The stems come out the same (the new engine was checked sample by sample against the old one).
 - **Batches finish sooner.** While one song separates, the next one downloads and the previous one is saved and gets its BPM and key, so the GPU never waits. The model also loads while your first song downloads.
 - **Each song is read once.** Audio goes straight into memory instead of through a temporary WAV file, and stems are written straight into your output folder.
 - **Macs:** on some Macs, PyTorch can't do part of the Roformer models' maths on the Apple GPU, so those steps ran on the CPU, copying audio back and forth for every chunk. ORemove can now do them on the GPU. Run the **speed test** (**Settings → Performance**) once so it picks the fastest option for your Mac; the log file shows which way your Mac uses.
