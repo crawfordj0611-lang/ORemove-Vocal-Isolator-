@@ -22,7 +22,7 @@
   <!-- 1. Start -->
   <section class="screen active" id="start">
     <h1 class="hero-title">Isolate any vocal.</h1>
-    <p class="hero-sub">Drop a song, or paste a YouTube link. Studio-grade stems in seconds.</p>
+    <p class="hero-sub">Drop a song, or paste a YouTube or SoundCloud link. Studio-grade stems in seconds.</p>
     <div class="banner update hidden" id="updateBanner">
       <span id="updateText">A new version of ORemove is available.</span>
       <button class="btn btn-primary btn-sm" id="updateGet">Download</button>
@@ -36,7 +36,7 @@
         <div class="drop-sub">MP3, WAV, FLAC, M4A, video files and more · one song or a whole batch</div>
         <div class="link-row">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
-          <input id="source" placeholder="Paste a YouTube link or a file path" autocomplete="off" spellcheck="false">
+          <input id="source" placeholder="Paste a YouTube or SoundCloud link, or a file path" autocomplete="off" spellcheck="false">
           <button class="clear hidden" id="clearSource" title="Clear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
           <button class="btn btn-ghost" id="browse">Browse files</button>
           <button class="btn btn-primary" id="go">Separate
@@ -117,7 +117,7 @@
       <h2>Welcome to ORemove</h2>
       <p class="w-sub">Clean vocals and instrumentals from any song, right on your computer.</p>
       <ol class="w-steps">
-        <li><b>Add a song.</b> Drop audio files on the window, browse for them, or paste a YouTube link.</li>
+        <li><b>Add a song.</b> Drop audio files on the window, browse for them, or paste a YouTube or SoundCloud link.</li>
         <li><b>Pick a model.</b> The default, BS-Roformer 1297, is the best all-rounder; MelBand Roformer gives the fullest results.</li>
         <li><b>Separate.</b> You get a vocal and an instrumental stem to play, compare and drag into your DAW.</li>
       </ol>
@@ -144,10 +144,10 @@
     <div class="group">
       <div class="row"><div class="grow"><div class="k" id="modelsCount">–</div><div class="v" id="modelsInstalled"></div></div><button class="mini" id="chooseModel">Choose</button></div>
     </div>
-    <div class="group-t">YouTube downloader</div>
+    <div class="group-t">YouTube and SoundCloud</div>
     <div class="group">
-      <div class="row"><div class="grow"><div class="k" id="ytdlpVersion">yt-dlp</div><div class="v"><span class="okdot"></span><span id="ytdlpStatus">Keeps YouTube links working</span></div></div><button class="mini" id="ytdlpCheck">Check now</button></div>
-      <div class="row"><div class="grow"><div class="k">Update automatically</div><div class="v">Keeps YouTube links working when YouTube changes</div></div><button class="switch" id="ytdlpSwitch" role="switch" aria-checked="true"></button></div>
+      <div class="row"><div class="grow"><div class="k" id="ytdlpVersion">yt-dlp</div><div class="v"><span class="okdot"></span><span id="ytdlpStatus">Downloads YouTube and SoundCloud links</span></div></div><button class="mini" id="ytdlpCheck">Check now</button></div>
+      <div class="row"><div class="grow"><div class="k">Update automatically</div><div class="v">Keeps links working when YouTube or SoundCloud change</div></div><button class="switch" id="ytdlpSwitch" role="switch" aria-checked="true"></button></div>
     </div>
     <div class="group-t">Performance</div>
     <div class="group">

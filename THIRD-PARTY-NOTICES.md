@@ -58,6 +58,7 @@ first.
 
 ## Trademarks
 
-YouTube is a trademark of Google LLC. Apple and macOS are trademarks of Apple Inc. ORemove is not
-affiliated with, endorsed by or sponsored by YouTube, Google, Apple, or the
+YouTube is a trademark of Google LLC. SoundCloud is a trademark of SoundCloud Global Limited & Co. KG.
+Apple and macOS are trademarks of Apple Inc. ORemove is not
+affiliated with, endorsed by or sponsored by YouTube, Google, SoundCloud, Apple, or the
 Ultimate Vocal Remover project.

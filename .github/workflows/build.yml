@@ -105,7 +105,7 @@ jobs:
 
       # A real YouTube download through yt-dlp and Deno. Informational only:
       # YouTube sometimes blocks cloud machines, which isn't ORemove's fault.
-      - name: YouTube check (informational)
+      - name: YouTube and SoundCloud check (informational)
         continue-on-error: true
         run: |
           export PATH="$PWD/ffmpeg-bin:$PATH"
@@ -113,11 +113,15 @@ jobs:
           import tempfile, threading
           from pathlib import Path
           import app
-          d = Path(tempfile.mkdtemp())
-          p = app.ExtractionPipeline(log=print, progress=lambda v: None, cancel_event=threading.Event())
-          (d / "dl").mkdir()
-          print("title:", p.download_youtube("https://www.youtube.com/watch?v=jNQXAC9IVRw", d / "dl", d / "x.wav"))
-          print("audio:", (d / "x.wav").stat().st_size, "bytes")
+          for url in ("https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://soundcloud.com/forss/flickermood"):
+              d = Path(tempfile.mkdtemp())
+              p = app.ExtractionPipeline(log=print, progress=lambda v: None, cancel_event=threading.Event())
+              try:
+                  title, path = p.download_link(url, d)
+                  audio = p.decode(path, "the download")
+                  print(f"OK {url}: {title}, {audio.shape[1] / 44100:.1f} s of audio")
+              except Exception as exc:
+                  print(f"FAILED {url}: {exc}")
           PY
 
       - name: Build with PyInstaller

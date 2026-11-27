@@ -2,7 +2,7 @@
 ORemove - AI Powered Vocal Isolator
 ===================================
 
-A desktop app that takes a YouTube video or your own audio files and splits
+A desktop app that takes a YouTube video, a SoundCloud track or your own audio files and splits
 each into an Acapella (vocals) stem and an Instrumental stem using Ultimate
 Vocal Remover (UVR5) models, run through the `audio-separator` library.
 
@@ -195,6 +195,49 @@ def is_youtube_url(url: str) -> bool:
     return bool(YOUTUBE_URL_RE.match(url.strip()))
 
 
+# SoundCloud tracks: soundcloud.com/<artist>/<track>, the mobile site, and the
+# app's short share links (on.soundcloud.com/...).
+SOUNDCLOUD_URL_RE = re.compile(r"^(https?://)?((www\.|m\.)?soundcloud\.com|on\.soundcloud\.com)/\S+$", re.IGNORECASE)
+
+
+def is_soundcloud_url(url: str) -> bool:
+    return bool(SOUNDCLOUD_URL_RE.match(url.strip()))
+
+
+def is_supported_url(url: str) -> bool:
+    return is_youtube_url(url) or is_soundcloud_url(url)
+
+
+def link_site(url: str) -> str:
+    return "SoundCloud" if is_soundcloud_url(url) else "YouTube"
+
+
+def resolve_soundcloud_link(url: str, log=lambda _t: None) -> str:
+    """
+    SoundCloud's app shares short links (on.soundcloud.com/...) that redirect
+    to the track page: follow the redirect, and drop the tracking part
+    (?si=...&utm_source=...) that the share button adds.
+    """
+    from urllib.parse import urlsplit, urlunsplit
+    url = url.strip()
+    if not url.lower().startswith("http"):
+        url = "https://" + url
+    if urlsplit(url).hostname == "on.soundcloud.com":
+        import urllib.request
+        try:
+            request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(request, timeout=20) as response:
+                url = response.geturl()
+            log(f"SoundCloud short link opens {url.split('?')[0]}")
+        except Exception as exc:
+            log(f"Couldn't open the SoundCloud short link ({exc}); trying it as it is.")
+    parts = urlsplit(url)
+    if parts.hostname and parts.hostname.endswith("soundcloud.com") and parts.hostname != "on.soundcloud.com":
+        # Keep a private track's secret token (it's part of the path); drop the query.
+        url = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    return url
+
+
 def sanitize_filename(title: str, max_length: int = 150) -> str:
     """Turn a video title into a filename that is safe on Windows, macOS and Linux."""
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", title)  # characters Windows forbids
@@ -239,7 +282,7 @@ if sys.platform.startswith("win"):
 
 
 def looks_like_url(text: str) -> bool:
-    return bool(re.match(r"^(https?://|www\.)", text.strip(), re.IGNORECASE)) or is_youtube_url(text)
+    return bool(re.match(r"^(https?://|www\.)", text.strip(), re.IGNORECASE)) or is_supported_url(text)
 
 
 def ffmpeg_available() -> bool:
@@ -1196,9 +1239,12 @@ class ExtractionPipeline:
 
     # ---- Step 1: download --------------------------------------------------
 
-    def download_youtube(self, url: str, download_dir: Path) -> tuple[str, Path]:
-        """Download a YouTube video's audio with the newest yt-dlp. Returns (title, audio file)."""
-        self._ensure_deno()
+    def download_link(self, url: str, download_dir: Path) -> tuple[str, Path]:
+        """Download a YouTube video's or SoundCloud track's audio with the newest yt-dlp. Returns (title, audio file)."""
+        if is_soundcloud_url(url):
+            url = resolve_soundcloud_link(url, self.log)
+        else:
+            self._ensure_deno()  # YouTube needs Deno; SoundCloud doesn't
         with _ytdlp_lock:  # yt-dlp mustn't be updated while it runs
             for attempt in (1, 2):
                 version = use_ytdlp(self.log)
@@ -1213,7 +1259,7 @@ class ExtractionPipeline:
                     # now (not just once a day) and retry once with the update.
                     if attempt == 2 or not _ytdlp["auto"]:
                         raise
-                    self.stage("download", "Updating the YouTube downloader")
+                    self.stage("download", "Updating the downloader")
                     try:
                         updated = update_ytdlp(force=True, log=self.log)["updated"]
                     except Exception as exc:
@@ -1261,7 +1307,8 @@ class ExtractionPipeline:
         import yt_dlp
         from yt_dlp.utils import DownloadError
 
-        self.log("Fetching video information...")
+        site = link_site(url)
+        self.log(f"Fetching {'track' if site == 'SoundCloud' else 'video'} information...")
         opts = {
             "quiet": True,
             "no_warnings": True,
@@ -1274,19 +1321,26 @@ class ExtractionPipeline:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=False)
         except DownloadError as exc:
-            raise self._download_error(exc) from exc
+            raise self._download_error(exc, site) from exc
 
         if info is None:
-            raise PipelineError("YouTube returned no information for this link.")
+            raise PipelineError(f"{site} returned no information for this link.")
         if info.get("_type") == "playlist":
+            if site == "SoundCloud":
+                raise PipelineError("This is a SoundCloud playlist, album or profile link. Paste the link of a single track.")
             raise PipelineError("This is a playlist link. Paste the link of a single video.")
+        formats = info.get("formats") or []
+        if site == "SoundCloud" and formats and all("preview" in str(f.get("format_id", "")) for f in formats):
+            raise PipelineError(
+                "SoundCloud only offers a 30-second preview of this track (it's for SoundCloud Go+ "
+                "subscribers), so it can't be separated. Use an audio file of the song instead.")
         if info.get("is_live"):
             raise PipelineError("Live streams can't be processed. Try again after the stream ends.")
 
         title = info.get("title") or info.get("id") or "untitled"
         duration = info.get("duration")
         length = f" ({int(duration) // 60}:{int(duration) % 60:02d})" if duration else ""
-        self.log(f"Video: {title}{length}")
+        self.log(f"{'Track' if site == 'SoundCloud' else 'Video'}: {title}{length}")
         return title
 
     def download_audio(self, url: str, work_dir: Path) -> Path:
@@ -1337,7 +1391,7 @@ class ExtractionPipeline:
                 ydl.download([url])
         except (DownloadError, Cancelled) as exc:
             self.check_cancel()
-            raise self._download_error(exc) from exc
+            raise self._download_error(exc, link_site(url)) from exc
 
         files = [f for f in work_dir.glob("source.*") if f.suffix not in (".part", ".ytdl") and f.is_file()]
         if not files:
@@ -1347,14 +1401,22 @@ class ExtractionPipeline:
         return audio
 
     @staticmethod
-    def _download_error(exc: Exception) -> PipelineError:
+    def _download_error(exc: Exception, site: str = "YouTube") -> PipelineError:
         """Map yt-dlp's error text to a short, actionable message."""
         text = str(exc)
         lowered = text.lower()
         if "unsupported url" in lowered or "is not a valid url" in lowered:
-            return PipelineError("That link isn't a supported YouTube video URL.")
+            return PipelineError(f"That link isn't a supported {site} {'track' if site == 'SoundCloud' else 'video'} link.")
         if "video unavailable" in lowered or "private video" in lowered:
             return PipelineError("The video is unavailable or private.")
+        if "drm protected" in lowered:
+            what = "SoundCloud track" if site == "SoundCloud" else "video"
+            return PipelineError(f"This {what} is copy-protected (DRM), so it can't be downloaded. "
+                                 "Use an audio file of the song instead.")
+        if site == "SoundCloud" and ("404" in lowered or "not found" in lowered):
+            return PipelineError("That SoundCloud track doesn't exist, was removed, or is private.")
+        if site == "SoundCloud" and ("geo" in lowered or "not available in your country" in lowered):
+            return PipelineError("That SoundCloud track isn't available in your country.")
         if "sign in to confirm your age" in lowered:
             return PipelineError("This video is age-restricted and can't be downloaded without signing in.")
         if any(s in lowered for s in ("getaddrinfo", "name resolution", "timed out",
@@ -1362,6 +1424,10 @@ class ExtractionPipeline:
             return PipelineError("Network error: check your internet connection and try again.")
         if "ffmpeg" in lowered or "ffprobe" in lowered:
             return PipelineError("FFmpeg failed while converting the audio. Check your FFmpeg install.")
+        if site == "SoundCloud":
+            return YouTubeChanged(
+                f"SoundCloud download failed: {text.removeprefix('ERROR: ')}\n\nORemove installs updates to its "
+                "downloader (yt-dlp) automatically, so try again later, or use an audio file instead.")
         return YouTubeChanged(
             f"YouTube download failed: {text.removeprefix('ERROR: ')}\n\nYouTube changes its site often, "
             "which can break downloads until yt-dlp (the YouTube downloader) releases a fix. ORemove "
@@ -2020,12 +2086,12 @@ class ExtractionPipeline:
         self.check_cancel()
         started = time.monotonic()
         if looks_like_url(source):
-            if not is_youtube_url(source):
-                raise PipelineError("Only YouTube links are supported (youtube.com or youtu.be).")
+            if not is_supported_url(source):
+                raise PipelineError("Only YouTube and SoundCloud links are supported.")
             download_dir = work_dir / f"download{i}"
             download_dir.mkdir()
-            title, path = self.download_youtube(source, download_dir)
-            subtype = "PCM_16"  # YouTube audio is lossy: 16-bit WAVs lose nothing
+            title, path = self.download_link(source, download_dir)
+            subtype = "PCM_16"  # streamed audio is lossy: 16-bit WAVs lose nothing
             self.stage("download", "Decoding audio")
             self.progress(None)
             try:
@@ -2795,9 +2861,9 @@ class Api:
             return {"ok": False, "error": "The speed test is running; it takes a few minutes."}
         sources = [s.strip().strip('"').strip("'") for s in (sources or []) if s and s.strip()]
         if not sources:
-            return {"ok": False, "error": "Paste a YouTube link, or browse for audio files."}
+            return {"ok": False, "error": "Paste a YouTube or SoundCloud link, or browse for audio files."}
         if len(sources) == 1 and not looks_like_url(sources[0]) and not Path(sources[0]).is_file():
-            return {"ok": False, "error": "That isn't a YouTube link or an audio file that exists."}
+            return {"ok": False, "error": "That isn't a YouTube or SoundCloud link, or an audio file that exists."}
         s = self._settings
         job = Job(sources=sources, model_file=s["model"], output_format=s["format"],
                   output_dir=Path(s["output_dir"]), faster=s["quality"] == "Faster", analyse=s["analyse"],

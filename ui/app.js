@@ -260,7 +260,7 @@ function currentSources() {
 async function start(sources) {
   if (running) return;
   sources = sources || currentSources();
-  if (!sources.length) { showStartError('Paste a YouTube link, or browse for audio files.'); input.focus(); return; }
+  if (!sources.length) { showStartError('Paste a YouTube or SoundCloud link, or browse for audio files.'); input.focus(); return; }
   const result = await api.start(sources);
   if (!result.ok) { showStartError(result.error); return; }
   running = true;

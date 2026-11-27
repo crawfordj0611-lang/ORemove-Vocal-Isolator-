@@ -3,6 +3,8 @@
 ## What's new in 1.5.9
 **New: drums.** Choose **Vocals + Drums** (next to Quality) to also split the instrumental into **Drums** and **Melody** (the instrumental without drums). You get four stems: **Play** hears one, **Solo** adds stems together (Drums + Melody always add up to the instrumental), and on Windows **Drag all to DAW** drags every stem into your DAW at once. It uses the BS-Roformer SW model (a one-time 700 MB download on first use) and takes about twice as long as vocals only.
 
+**New: SoundCloud links.** Paste a SoundCloud track link (or a share link from the SoundCloud app) just like a YouTube link. Tracks that SoundCloud only offers as a 30-second preview (Go+) or copy-protects (many major-label releases) can't be downloaded; ORemove tells you why.
+
 **Faster separation.** The stems come out the same (the new engine was checked sample by sample against the old one).
 - **Batches finish sooner.** While one song separates, the next one downloads and the previous one is saved and gets its BPM and key, so the GPU never waits. The model also loads while your first song downloads.
 - **Each song is read once.** Audio goes straight into memory instead of through a temporary WAV file, and stems are written straight into your output folder.
@@ -53,4 +55,4 @@ FFmpeg and the MDX-Net model are included; Roformer models download once, on fir
 
 **ORemove is free.** It's licensed under [PolyForm Shield 1.0.0](https://github.com/crawfordj0611-lang/ORemove-Vocal-Isolator-/blob/main/LICENSE) with permission to share it for free, but never charge for it. If anyone charged you for ORemove, you've been scammed.
 
-**Use ORemove responsibly:** only separate audio you own, have permission to use, or are otherwise legally allowed to use. Releasing or selling stems from someone else's music usually needs the rights holder's permission, and downloading from YouTube may break YouTube's Terms of Service.
+**Use ORemove responsibly:** only separate audio you own, have permission to use, or are otherwise legally allowed to use. Releasing or selling stems from someone else's music usually needs the rights holder's permission, and downloading from YouTube or SoundCloud may break their Terms of Service.

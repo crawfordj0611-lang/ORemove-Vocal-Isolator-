@@ -2,7 +2,7 @@
 <h3 align="center">AI Powered Vocal Isolator</h3>
 
 <p align="center">
-  Clean acapellas and instrumentals from any YouTube link or audio file, powered by state-of-the-art Roformer models.
+  Clean acapellas and instrumentals from any YouTube or SoundCloud link or audio file, powered by state-of-the-art Roformer models.
 </p>
 
 <p align="center">
@@ -18,7 +18,7 @@
 
 ## Features
 
-- **Drag, drop, done.** Audio or video files (MP3, WAV, FLAC, M4A and more) or a YouTube link; one song or a whole batch.
+- **Drag, drop, done.** Audio or video files (MP3, WAV, FLAC, M4A and more), or a YouTube or SoundCloud link; one song or a whole batch.
 - **Top-rated models.** BS-Roformer and MelBand Roformer for the cleanest results, plus a fast MDX-Net option.
 - **Drums too.** Choose Vocals + Drums to also get Drums and Melody (the instrumental without drums) stems.
 - **GPU accelerated.** NVIDIA GPUs on Windows and Apple Silicon on Mac, with a built-in speed test to find the fastest settings.
@@ -28,7 +28,7 @@
 
 ## Responsible use
 
-**Only separate audio you own, have permission to use, or are otherwise legally allowed to use**, such as your own recordings or properly licensed tracks. Releasing or selling stems from someone else's music usually needs the rights holder's permission, and downloading from YouTube may break YouTube's Terms of Service. You're responsible for how you use ORemove.
+**Only separate audio you own, have permission to use, or are otherwise legally allowed to use**, such as your own recordings or properly licensed tracks. Releasing or selling stems from someone else's music usually needs the rights holder's permission, and downloading from YouTube or SoundCloud may break their Terms of Service. You're responsible for how you use ORemove.
 
 ## Download
 
@@ -69,9 +69,9 @@ Roformer models download once, on first use. **Quality: Faster** roughly halves 
 
 Stems are saved to **Music/ORemove**, and ORemove tells you when a new version is out. Having trouble installing? See [installation problems](INSTALL.md#9-installation-problems).
 
-## YouTube links
+## YouTube and SoundCloud links
 
-YouTube downloads use [yt-dlp](https://github.com/yt-dlp/yt-dlp), which needs updating whenever YouTube changes its site. ORemove installs yt-dlp updates automatically (**Settings → YouTube downloader**) and sets up [Deno](https://deno.com), which YouTube now requires, the first time you paste a link (a one-time 40 MB download). Your own audio files are never affected.
+YouTube and SoundCloud downloads use [yt-dlp](https://github.com/yt-dlp/yt-dlp), which needs updating whenever those sites change. ORemove installs yt-dlp updates automatically (**Settings → YouTube and SoundCloud**) and sets up [Deno](https://deno.com), which YouTube now requires, the first time you paste a YouTube link (a one-time 40 MB download). SoundCloud links can be track pages or the app's share links; tracks SoundCloud only offers as a 30-second preview (Go+) or copy-protects (many major-label releases) can't be downloaded. Your own audio files are never affected.
 
 ## Running from source
 
@@ -101,4 +101,4 @@ ORemove is licensed under [PolyForm Shield 1.0.0](LICENSE), with an added permis
 
 Separation is powered by [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) and the models of the [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) community; these and the other bundled components (yt-dlp, PyTorch, FFmpeg, pywebview) keep their own licenses. See [third-party notices](THIRD-PARTY-NOTICES.md).
 
-ORemove is not affiliated with YouTube, Google, Apple or the Ultimate Vocal Remover project.
+ORemove is not affiliated with YouTube, Google, SoundCloud, Apple or the Ultimate Vocal Remover project.
