@@ -139,7 +139,7 @@ OUTPUT_FORMATS = ["WAV", "MP3"]  # WAV is lossless; MP3 is written at 320 kbps
 DRUM_MODEL_FILE = "BS-Roformer-SW.ckpt"
 DRUM_MODEL_NAME = "BS-Roformer SW (drums)"
 DRUM_MODEL_SIZE = "700 MB"
-STEM_MODES = ["vocals", "drums"]  # Vocals | Vocals + Drums
+STEM_MODES = ["vocals", "drums", "full"]  # Vocals | Vocals + Drums | Full song (no separation)
 
 QUALITY_MODES = ["Best", "Faster"]  # "Faster": half the overlapping passes for BS-Roformer
 
@@ -183,6 +183,7 @@ class Job:
     faster: bool = False  # fewer overlapping passes: about 2x faster, slightly lower quality
     analyse: bool = True  # detect BPM and key after separating
     drums: bool = False   # also split the instrumental into Drums and Melody
+    full: bool = False    # Full song: save the whole song as it is, no separation
 
 
 YOUTUBE_URL_RE = re.compile(
@@ -1860,6 +1861,9 @@ class ExtractionPipeline:
         elif label == "vocals":
             folder = job.output_dir / "acapellas"
             target = folder / f"{base_name} (Acapella){suffix}"
+        elif label == "full song":
+            folder = job.output_dir / "full songs"
+            target = folder / f"{base_name}{suffix}"
         elif label in ("drums", "melody"):
             folder = job.output_dir / label
             target = folder / f"{base_name} ({label.title()}){suffix}"
@@ -1874,7 +1878,7 @@ class ExtractionPipeline:
         Write each stem straight into the output folder (both at once). MDX-Net
         stems, already written by audio-separator, are copied there instead.
         """
-        self.stage("save", "Saving stems")
+        self.stage("save", "Saving the song" if job.full else "Saving stems")
         suffix = "." + job.output_format.lower()
         try:
             targets = [self.stem_target(name, song["base_name"], suffix, job) for name, _ in stems]
@@ -2011,7 +2015,8 @@ class ExtractionPipeline:
                 t.start()
             error: BaseException | None = None
             try:
-                self._warm_engine(job, stems_dir)
+                if not job.full:
+                    self._warm_engine(job, stems_dir)
                 expected = 0
                 while True:
                     self._show_item(expected)
@@ -2031,8 +2036,13 @@ class ExtractionPipeline:
                         self.overlapped = True
                     self.check_cancel()
                     try:
-                        stems = self.separate(song, job, stems_dir)
-                        if job.drums:
+                        if job.full:
+                            # Full song: no separation, just save it (and detect BPM and key).
+                            stems = [("Full song", song["audio"].T)]
+                            self.progress(SEPARATED_AT)
+                        else:
+                            stems = self.separate(song, job, stems_dir)
+                        if job.drums and not job.full:
                             stems = stems + self.separate_drums(stems, job, stems_dir)
                     except PipelineError as exc:
                         if self._count == 1:
@@ -2122,7 +2132,7 @@ class ExtractionPipeline:
         self.add_time("save", time.monotonic() - save_started)
         instrumental = None
         for (name, audio), path in zip(stems, saved):
-            if stem_kind(path) == "Instrumental" and not isinstance(audio, Path):
+            if stem_kind(path) in ("Instrumental", "Full") and not isinstance(audio, Path):
                 instrumental = audio
         song.pop("audio", None)  # free the song's audio
         analysis = self.analyse(saved, instrumental) if job.analyse else None
@@ -2132,7 +2142,7 @@ class ExtractionPipeline:
 
     def analyse(self, saved: list[Path], instrumental=None) -> dict | None:
         """Detect BPM and key from the instrumental (in memory, or the saved file). Never fails the song."""
-        source = next((p for p in saved if stem_kind(p) == "Instrumental"), saved[0] if saved else None)
+        source = next((p for p in saved if stem_kind(p) in ("Instrumental", "Full")), saved[0] if saved else None)
         if source is None:
             return None
         started = time.monotonic()
@@ -2209,7 +2219,8 @@ def human_size(path: Path) -> str:
         return ""
 
 
-STEM_KINDS = {"acapellas": "Acapella", "instrumentals": "Instrumental", "drums": "Drums", "melody": "Melody"}
+STEM_KINDS = {"acapellas": "Acapella", "instrumentals": "Instrumental", "drums": "Drums", "melody": "Melody",
+              "full songs": "Full"}
 
 
 def stem_kind(path: Path) -> str:
@@ -2486,6 +2497,8 @@ class Api:
         """
         if self._warming or self._installing or (self._worker and self._worker.is_alive()):
             return
+        if self._settings.get("stems") == "full":
+            return  # nothing to load: Full song doesn't separate
         s = self._settings
         job = Job(sources=[], model_file=s["model"], output_format=s["format"],
                   output_dir=Path(s["output_dir"]), faster=s["quality"] == "Faster")
@@ -2867,12 +2880,14 @@ class Api:
         s = self._settings
         job = Job(sources=sources, model_file=s["model"], output_format=s["format"],
                   output_dir=Path(s["output_dir"]), faster=s["quality"] == "Faster", analyse=s["analyse"],
-                  drums=s["stems"] == "drums")
+                  drums=s["stems"] == "drums", full=s["stems"] == "full")
         self._cancel.clear()
         if self._idle_timer:
             self._idle_timer.cancel()
         self.emit("log", text="-" * 50)
-        self.emit("log", text=f"Starting {len(sources)} item(s) [{job.model_file}, {job.output_format}, {s['quality']}]")
+        self.emit("log", text=f"Starting {len(sources)} item(s) "
+                              + (f"[full song, {job.output_format}]" if job.full
+                                 else f"[{job.model_file}, {job.output_format}, {s['quality']}]"))
         self._worker = threading.Thread(target=self._run, args=(job,), daemon=True)
         self._worker.start()
         return {"ok": True}
@@ -2913,7 +2928,7 @@ class Api:
         model = MODELS_BY_FILE.get(job.model_file)
         now = datetime.now()
         entries = [{"id": uuid.uuid4().hex, "title": song["title"], "date": now.isoformat(timespec="seconds"),
-                    "model": model.name if model else job.model_file, "format": job.output_format,
+                    "model": "Full song" if job.full else (model.name if model else job.model_file), "format": job.output_format,
                     "stems": [str(p) for p in song["stems"]], "analysis": song.get("analysis")}
                    for song in songs]
         add_to_history(entries)
@@ -2923,13 +2938,13 @@ class Api:
                   seconds=round(pipeline.timings["separate"], 1), total=round(seconds, 1),
                   timings={k: round(v, 1) for k, v in pipeline.timings.items()},
                   gpu_memory_mb=round(pipeline.gpu_memory_mb), device=_badge_device(pipeline.run_device),
-                  overlapped=pipeline.overlapped)
+                  overlapped=pipeline.overlapped and not job.full, full=job.full)
         self.emit("models", models=self.models())  # a first run may have installed a model
 
     def _song_view(self, entry: dict) -> dict | None:
         """A history entry as the results screen shows it (with waveforms and playable URLs)."""
         stems = []
-        order = {"Acapella": 0, "Instrumental": 1, "Drums": 2, "Melody": 3}
+        order = {"Full": 0, "Acapella": 1, "Instrumental": 2, "Drums": 3, "Melody": 4}
         for p in map(Path, entry["stems"]):
             if not p.exists():
                 continue
@@ -3259,6 +3274,15 @@ def self_test(report_path: Path, model_files: list[str] | None) -> int:
                 if not all(p.stat().st_size > 50_000 for song in songs for p in song["stems"]):
                     raise PipelineError("an MP3 stem is too small")
                 log(f"ok in {time.monotonic() - started:.1f}s")
+                # Full song: saved as it is, with no separation (and no model loaded).
+                log("--- Full song")
+                job = Job(sources=[str(tone)], model_file=best_model, output_format="MP3",
+                          output_dir=tmp / "full", analyse=False, full=True)
+                song = ExtractionPipeline(log=log, progress=lambda _v: None).run(job)[0][0]
+                names = [p.relative_to(job.output_dir).as_posix() for p in song["stems"]]
+                log(f"full song: {names}")
+                if names != ["full songs/tone.mp3"] or stem_kind(song["stems"][0]) != "Full":
+                    raise PipelineError(f"Full song gave {names}")
                 # Vocals + Drums: four stems, and Drums + Melody add up to the instrumental.
                 log("--- Vocals + Drums")
                 import numpy as np

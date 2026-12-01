@@ -5,6 +5,8 @@
 
 **New: SoundCloud links.** Paste a SoundCloud track link (or a share link from the SoundCloud app) just like a YouTube link. Tracks that SoundCloud only offers as a 30-second preview (Go+) or copy-protects (many major-label releases) can't be downloaded; ORemove tells you why.
 
+**New: Full song.** Choose **Full song** under Stems to save the whole song as it is, with no separation (WAV or MP3, with BPM and key). It's quick, and **Separate this song** on the results splits it later without downloading it again.
+
 **Faster separation.** The stems come out the same (the new engine was checked sample by sample against the old one).
 - **Batches finish sooner.** While one song separates, the next one downloads and the previous one is saved and gets its BPM and key, so the GPU never waits. The model also loads while your first song downloads.
 - **Each song is read once.** Audio goes straight into memory instead of through a temporary WAV file, and stems are written straight into your output folder.

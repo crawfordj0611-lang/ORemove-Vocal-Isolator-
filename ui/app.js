@@ -82,7 +82,12 @@ function renderSettings() {
   setSeg('stemsSeg', s.stems || 'vocals', v => saveSettings({ stems: v }));
   $('stemHint').innerHTML = s.stems === 'drums'
     ? 'Also splits the instrumental into <b>Drums</b> and <b>Melody</b> · <span class="slow">takes about twice as long</span>'
+    : s.stems === 'full' ? 'Saves the <b>whole song</b>, with no separation · quick'
     : 'Splits the song into <b>Vocals</b> and <b>Instrumental</b>';
+  // Full song doesn't separate: the model and quality don't apply.
+  $('picker').classList.toggle('na', s.stems === 'full');
+  $('qualitySeg').classList.toggle('na', s.stems === 'full');
+  $('goText').textContent = s.stems === 'full' ? 'Download' : 'Separate';
   $('outDir').textContent = s.output_dir;
   $('outDir').title = s.output_dir;
   $('analyseSwitch').classList.toggle('on', s.analyse !== false);
@@ -276,6 +281,7 @@ function resetProcessing(sources) {
   $('stepText').textContent = 'Starting…';
   const drums = state.settings.stems === 'drums';
   document.querySelector('.steps').classList.toggle('no-drums', !drums);
+  document.querySelector('.steps').classList.toggle('full', state.settings.stems === 'full');
   $('sepLabel').textContent = drums ? 'Vocals' : 'Separate';
   setStage(null);
   $('cancel').disabled = false; $('cancel').textContent = 'Stop';
@@ -393,7 +399,9 @@ function appendLog(text) {
 // ---------- results ----------
 function showResults(list, failures, info) {
   songs = list; songIndex = 0;
-  $('doneText').textContent = info.seconds != null ? `Separated in ${fmtDuration(info.seconds)}${info.device ? ' on ' + info.device : ''}` : 'From history';
+  $('doneText').textContent = info.seconds == null ? 'From history'
+    : info.full ? `Saved in ${fmtDuration(info.total)}`
+    : `Separated in ${fmtDuration(info.seconds)}${info.device ? ' on ' + info.device : ''}`;
   // Where the rest of the time went (downloads, starting the engine, ...).
   const t = info.timings, timing = $('timing');
   timing.classList.toggle('hidden', !t);
@@ -435,10 +443,21 @@ function selectSong(i) {
   for (const stem of song.stems) cards.appendChild(makeCard(stem));
   const kinds = song.stems.map(s => s.kind);
   if (fourStems) renderSolo();
-  $('ab').classList.toggle('hidden', fourStems);
+  const single = song.stems.length === 1;
+  cards.classList.toggle('one', single);
+  $('ab').classList.toggle('hidden', fourStems || single);
   $('footNote').textContent = fourStems
     ? 'Play hears one stem · Solo adds stems together (Drums + Melody = Instrumental)'
-    : 'A/B: switch between stems while playing, in sync';
+    : single ? '' : 'A/B: switch between stems while playing, in sync';
+  // A full song can be separated later, without downloading it again.
+  const full = single && song.stems[0].kind === 'Full';
+  $('separateThis').classList.toggle('hidden', !full);
+  $('separateThis').onclick = async () => {
+    if (running) return;
+    stopAll();
+    if (state.settings.stems === 'full') await saveSettings({ stems: 'vocals' });
+    start([song.stems[0].path]);
+  };
   const all = $('dragAll');
   all.classList.toggle('hidden', !(fourStems && state.platform === 'win'));
   all.innerHTML = ICON_GRIP + 'Drag all to DAW';
@@ -486,8 +505,8 @@ function renderTags(a) {
 function makeCard(stem) {
   const card = document.createElement('div');
   card.className = 'card ' + stem.kind;
-  const title = { Acapella: 'Vocals', Instrumental: 'Instrumental', Drums: 'Drums', Melody: 'Melody' }[stem.kind] || stem.kind;
-  const tip = { Acapella: 'The vocals on their own', Instrumental: 'Everything except the vocals',
+  const title = { Acapella: 'Vocals', Instrumental: 'Instrumental', Drums: 'Drums', Melody: 'Melody', Full: 'Full song' }[stem.kind] || stem.kind;
+  const tip = { Full: 'The whole song, with no separation', Acapella: 'The vocals on their own', Instrumental: 'Everything except the vocals',
                 Drums: 'The drums on their own', Melody: 'The instrumental without drums' }[stem.kind] || '';
   const ext = (stem.name.split('.').pop() || '').toUpperCase();
   card.innerHTML = `

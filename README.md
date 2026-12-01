@@ -21,6 +21,7 @@
 - **Drag, drop, done.** Audio or video files (MP3, WAV, FLAC, M4A and more), or a YouTube or SoundCloud link; one song or a whole batch.
 - **Top-rated models.** BS-Roformer and MelBand Roformer for the cleanest results, plus a fast MDX-Net option.
 - **Drums too.** Choose Vocals + Drums to also get Drums and Melody (the instrumental without drums) stems.
+- **Full song.** Or save the whole song with no separation, with its BPM and key, and separate it later if you want.
 - **GPU accelerated.** NVIDIA GPUs on Windows and Apple Silicon on Mac, with a built-in speed test to find the fastest settings.
 - **BPM and key.** Tempo from an AI beat tracker and key with its Camelot code, read from the instrumental for accuracy.
 - **Listen instantly.** Waveforms, in-app playback, A/B switching between vocals and instrumental, and drag stems straight into your DAW (Windows).
