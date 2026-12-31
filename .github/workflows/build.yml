@@ -14,8 +14,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version tag to create (leave empty to only build)"
-        default: "v1.5.0"
+        description: "Release version tag to create or update, e.g. v1.6.0 (leave empty to only build)"
+        default: ""  # an empty input falls back to this default, so it must stay empty
       editions:
         description: 'Editions to build, as a JSON list, e.g. ["cpu","cuda","mac"] or ["mac"]'
         default: '["cpu","cuda","mac"]'
@@ -44,7 +44,7 @@ jobs:
         shell: bash
     env:
       APP_NAME: ORemove
-      VERSION: ${{ inputs.version || github.ref_name }}
+      VERSION: ${{ inputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "13.0"
     steps:
       - uses: actions/checkout@v4
