@@ -8,9 +8,9 @@
 # as a build artifact).
 name: Build
 
+# Manual runs only. (Publishing a draft creates its tag, and a tag-push trigger
+# here once rebuilt that commit and replaced a release's files with them.)
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       version:
@@ -300,7 +300,7 @@ jobs:
       # with gh also finds drafts, which the release action can miss.
       - name: Find the release
         id: release
-        if: startsWith(github.ref, 'refs/tags/') || inputs.version != ''
+        if: inputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -321,6 +321,11 @@ jobs:
             mac)  files=(ORemove-macOS-AppleSilicon.dmg) ;;
           esac
           gh release upload "$VERSION" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          # A draft's tag is made when it is published, at the commit the draft
+          # points to: point it at the commit these files were built from.
+          if [ "$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)" = "true" ]; then
+            gh release edit "$VERSION" --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
+          fi
 
       - name: Publish release
         if: steps.release.outputs.exists == 'false'

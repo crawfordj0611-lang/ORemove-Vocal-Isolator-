@@ -3064,11 +3064,9 @@ def run_window(smoke_test_report: Path | None = None) -> int:
             api.emit("log", text=f"Drag and drop unavailable: {exc}")
         threading.Thread(target=api.detect_device_quickly, daemon=True).start()
         api.check_app_update()
-        # Load the chosen model a few seconds after opening (if it's installed),
-        # so the first song starts straight away. Freed again after 10 idle minutes.
-        preload = threading.Timer(4, api.warm_up)
-        preload.daemon = True
-        preload.start()
+        # The model isn't loaded at startup: that woke the GPU (fans spinning up)
+        # and slowed opening. It loads once the user starts choosing a song
+        # (clicking the link box or Browse, see warm_up).
         if api._settings["ytdlp_auto"]:
             api.check_ytdlp(force=False)  # at most once a day
         else:
