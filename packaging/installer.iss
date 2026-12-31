@@ -36,7 +36,8 @@ ChangesAssociations=yes
 SourceDir=..
 OutputDir=installer-out
 OutputBaseFilename={#OutputName}
-Compression=lzma2/ultra64
+; "max", not "ultra64": about 10 minutes quicker to build, for a slightly larger download.
+Compression=lzma2/max
 LZMAUseSeparateProcess=yes
 LZMANumBlockThreads=4
 DiskSpanning=yes

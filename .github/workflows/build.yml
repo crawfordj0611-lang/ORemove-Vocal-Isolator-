@@ -23,6 +23,10 @@ on:
         description: "Create the release as a draft (only you can see it; publish it on GitHub when ready)"
         type: boolean
         default: false
+      quick:
+        description: "Quick test: only the fast model (for test builds; leave off for builds you'll publish)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write  # needed to create the release
@@ -64,6 +68,15 @@ jobs:
           pip install -r requirements.txt -c packaging/constraints.txt
           pip install pyinstaller pip-licenses pillow -c packaging/constraints.txt
 
+      # The models the self-tests use (about 3.7 GB), kept between Windows builds.
+      # Bump the version in the key when the model list changes.
+      - name: Reuse downloaded models
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: models
+          key: models-windows-v1
+
       - name: Make the app icon
         run: python packaging/make_icon.py
 
@@ -95,13 +108,25 @@ jobs:
           cat ffmpeg-version.txt
 
       # Same check as the packaged-app self-test below, but from source: if this
-      # fails, the problem is a dependency, not the packaging. Runs every model
-      # (on the CPU: the build machines have no GPU) and downloads them into models/.
+      # fails, the problem is a dependency, not the packaging. The editions run
+      # the same Python code, so only the CPU edition runs every model (on the
+      # CPU: the build machines have no GPU); the others run the quick test,
+      # which also downloads the models the packaging needs into models/.
       - name: Self-test from source
         run: |
           export PATH="$PWD/ffmpeg-bin:$PATH"
-          python app.py --self-test source-test.txt || { cat source-test.txt; exit 1; }
+          quick=""; [ "${{ matrix.flavor }}" = "cpu" ] && [ "${{ inputs.quick }}" != "true" ] || quick="--quick"
+          python app.py --self-test source-test.txt $quick || { cat source-test.txt; exit 1; }
           cat source-test.txt
+
+      # Only the full CPU test has downloaded every model, so only it saves them.
+      - name: Keep the downloaded models
+        if: matrix.flavor == 'cpu' && inputs.quick != true
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: models
+          key: models-windows-v1
 
       # A real YouTube download through yt-dlp and Deno. Informational only:
       # YouTube sometimes blocks cloud machines, which isn't ORemove's fault.
@@ -171,8 +196,8 @@ jobs:
             echo "Source code: https://github.com/FFmpeg/FFmpeg and https://ffmpeg.org/download.html"
           } > "$docs/FFMPEG-LICENSE.txt"
 
-      # Runs the real packaged app on every model: generates a test tone,
-      # separates it, and checks an acapella and an instrumental are written.
+      # Runs the real packaged app on every model (only the fast one in a quick
+      # build): generates a test tone, separates it, and checks the stems.
       - name: Self-test the built app
         run: |
           if [ "${{ matrix.flavor }}" = "mac" ]; then
@@ -182,7 +207,8 @@ jobs:
           else
             exe="dist/$APP_NAME/$APP_NAME.exe"
           fi
-          code=0; "$exe" --self-test "$PWD/self-test.txt" || code=$?
+          quick=""; [ "${{ inputs.quick }}" = "true" ] && quick="--quick"
+          code=0; "$exe" --self-test "$PWD/self-test.txt" $quick || code=$?
           cat self-test.txt || echo "no report written"
           [ $code -eq 0 ] || { echo "Self-test failed with exit code $code"; exit 1; }
           if [ "${{ matrix.flavor }}" != "mac" ]; then
@@ -222,7 +248,8 @@ jobs:
 
       - name: Package (Windows portable zip)
         if: matrix.flavor == 'cpu'
-        run: 7z a -tzip -mx=9 -mfb=258 -mpass=15 ORemove-Windows-CPU.zip "./dist/$APP_NAME"
+        # Normal compression: a few minutes instead of 20, for a slightly larger zip.
+        run: 7z a -tzip -mx=5 -mmt=on ORemove-Windows-CPU.zip "./dist/$APP_NAME"
 
       - name: Package (Windows installer)
         if: matrix.flavor == 'cuda'

@@ -3199,12 +3199,14 @@ def _self_test_engine(tmp: Path, model_files: list[str], log):
         _release_separator()
 
 
-def self_test(report_path: Path, model_files: list[str] | None) -> int:
+def self_test(report_path: Path, model_files: list[str] | None, quick: bool = False) -> int:
     """
     Headless check used by the Windows build: FFmpeg is found, and a short
     generated test tone goes through each UVR model and comes out as two
     stems. With no models given it also covers the speed paths: the fast model
     on the GPU code path, the "Faster" quality mode, and reusing a loaded model.
+    Quick mode (for routine builds) runs only the fast model, but still checks
+    the GPU code path, a batch, Full song and Vocals + Drums.
     Writes a report to `report_path`; returns the exit code.
     """
     global force_gpu_settings
@@ -3213,8 +3215,12 @@ def self_test(report_path: Path, model_files: list[str] | None) -> int:
     fast_model = MODELS[-1].filename
     best_model = MODELS[0].filename
     # (model, faster, GPU code path, must reuse the loaded model)
-    cases = [(m, False, False, False) for m in (model_files or [m.filename for m in MODELS])]
-    if not model_files:
+    if quick:
+        model_files = None
+        cases = [(fast_model, False, False, False), (fast_model, False, True, False)]
+    else:
+        cases = [(m, False, False, False) for m in (model_files or [m.filename for m in MODELS])]
+    if not model_files and not quick:
         cases += [(fast_model, False, True, False),
                   (best_model, True, False, False),
                   (best_model, True, False, True)]
@@ -3261,7 +3267,8 @@ def self_test(report_path: Path, model_files: list[str] | None) -> int:
                 tone2 = tmp / "tone 2.flac"
                 subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=330:duration=6",
                                 "-ac", "2", "-ar", "48000", str(tone2)], check=True, creationflags=NO_WINDOW)
-                job = Job(sources=[str(tone), str(bad), str(tone2)], model_file=best_model, output_format="MP3",
+                job = Job(sources=[str(tone), str(bad), str(tone2)], model_file=fast_model if quick else best_model,
+                          output_format="MP3",
                           output_dir=tmp / "batch", faster=True)
                 started = time.monotonic()
                 songs, failures = ExtractionPipeline(log=log, progress=lambda _v: None).run(job)
@@ -3299,7 +3306,8 @@ def self_test(report_path: Path, model_files: list[str] | None) -> int:
                 log(f"drums + melody vs instrumental: largest difference {worst:.2e}; ok in {time.monotonic() - started:.1f}s")
                 if worst > 1e-3:
                     raise PipelineError(f"Drums + Melody don't add up to the instrumental ({worst:.2e})")
-                _self_test_engine(tmp, [m.filename for m in MODELS if "roformer" in m.filename.lower()][::3], log)
+                if not quick:
+                    _self_test_engine(tmp, [m.filename for m in MODELS if "roformer" in m.filename.lower()][::3], log)
                 _self_test_analysis(tmp, log)
         log("SELF-TEST PASSED")
         code = 0
@@ -3317,10 +3325,12 @@ def main():
     # Helper processes started by the AI engine re-run this program; this makes
     # them do their job instead of opening another window (packaged app).
     multiprocessing.freeze_support()
-    # python app.py --self-test report.txt [model_file ...]   engine check, no window
+    # python app.py --self-test report.txt [--quick] [model_file ...]   engine check, no window
     # python app.py --ui-smoke-test report.txt                 open and close the window
     if len(sys.argv) >= 3 and sys.argv[1] == "--self-test":
-        sys.exit(self_test(Path(sys.argv[2]), sys.argv[3:] or None))
+        rest = sys.argv[3:]
+        quick = "--quick" in rest
+        sys.exit(self_test(Path(sys.argv[2]), [a for a in rest if a != "--quick"] or None, quick))
     if len(sys.argv) >= 3 and sys.argv[1] == "--ui-smoke-test":
         sys.exit(run_window(Path(sys.argv[2])))
     sys.exit(run_window())
