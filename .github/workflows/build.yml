@@ -262,8 +262,14 @@ jobs:
           $code = Run-Setup $setup $quiet 3
           if (Test-Path "$dir\$env:APP_NAME.exe") { throw "Setup installed on a PC without an NVIDIA GPU" }
           Write-Host "Refused on a PC without an NVIDIA GPU (exit code $code), as intended"
-          $code = Run-Setup $setup ($quiet + "/SKIPGPUCHECK=1") 20
-          if ($code -ne 0 -or -not (Test-Path "$dir\$env:APP_NAME.exe")) { throw "Install failed (exit code $code)" }
+          $log = "$env:RUNNER_TEMP\setup.log"
+          $code = Run-Setup $setup ($quiet + "/SKIPGPUCHECK=1", "/LOG=$log") 20
+          if ($code -ne 0 -or -not (Test-Path "$dir\$env:APP_NAME.exe")) {
+            # Show why: Setup's own log, and the free disk space.
+            Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n="Free GB"; e={[math]::Round($_.Free / 1GB, 1)}}
+            if (Test-Path $log) { Get-Content $log -Tail 60 }
+            throw "Install failed (exit code $code)"
+          }
           if (-not (Test-Path "$dir\_internal\icon.ico")) { throw "The app icon used by the shortcuts is missing" }
           Write-Host "Installed OK (parts next to setup)"
           Run-Setup "$dir\unins000.exe" @("/VERYSILENT", "/SUPPRESSMSGBOXES") 10 | Out-Null
